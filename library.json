@@ -1,0 +1,23 @@
+{
+  "name": "BLEKeyboard",
+  "version": "0.1.0",
+  "description": "Allows the use of a BLE keyboard as an input device",
+  "keywords": "keyboard, bluetooth, BLE",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/evranch/BLE_Keyboard.git"
+  },
+  "authors": [
+    {
+      "name": "Alex Evans",
+      "email": "alex.evans@gmail.com",
+      "url": "https://github.com/evranch"
+    }
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "h2zero/NimBLE-Arduino": "~2.6.0"
+  },
+  "frameworks": "arduino",
+  "platforms": "espressif32, nordicnrf52"
+}
