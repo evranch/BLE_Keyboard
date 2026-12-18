@@ -20,6 +20,7 @@ class NimBLEKeyboard : public BaseKeyboard
 public:
     void begin();
     void loop();
+    void stop();
 
 private:
     // Characteristics

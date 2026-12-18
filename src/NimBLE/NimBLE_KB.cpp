@@ -185,4 +185,19 @@ void NimBLEKeyboard::loop()
   }
 }
 
+void NimBLEKeyboard::stop()
+{
+  doConnect = false;
+
+  if (NimBLEClient *pClient = NimBLEDevice::getClientByPeerAddress(kbdDevice->getAddress()))
+    pClient->disconnect();
+
+  if (NimBLEScan *pScan = NimBLEDevice::getScan())
+    pScan->stop();
+
+  connState = KeyboardConnectionState::Inactive;
+  subscribed = false;
+  readyForPostAuth = false;
+}
+
 #endif
