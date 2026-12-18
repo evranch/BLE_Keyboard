@@ -63,6 +63,7 @@ private:
 
 enum class KeyboardConnectionState
 {
+    Inactive = 0,
     Disconnected,
     Scanning,
     Connecting,
