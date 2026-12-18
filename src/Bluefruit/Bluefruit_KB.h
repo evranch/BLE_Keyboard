@@ -31,12 +31,12 @@ public:
         _yes_no = yes_no;
         _keyboard = keyboard;
     }
+    void stop();
 
 private:
     static BluefruitKeyboard *instance_ptr;
-    uint16_t hidConnHandle = BLE_CONN_HANDLE_INVALID;
-    bool hidSecuredHandled = false;
-    bool subscribed = false;
+    volatile uint16_t hidConnHandle = BLE_CONN_HANDLE_INVALID;
+    volatile bool hidSecuredHandled = false, subscribed = false, securityModified = false;
     bool _mitm = false, _display = false, _yes_no = false, _keyboard = false;
 
     void pollHidSecurity();
@@ -45,20 +45,29 @@ private:
     void _kbdNotifyCB(BLEClientCharacteristic *chr, uint8_t *data, uint16_t len);
     void _connect_callback(uint16_t conn_handle);
     void _disconnect_callback(uint16_t conn_handle, uint8_t reason);
+    void _scan_callback(ble_gap_evt_adv_report_t *report);
 
     static void kbdNotifyCB(BLEClientCharacteristic *chr, uint8_t *data, uint16_t len)
     {
-        instance_ptr->_kbdNotifyCB(chr, data, len);
+        if (instance_ptr)
+            instance_ptr->_kbdNotifyCB(chr, data, len);
     }
 
     static void connect_callback(uint16_t conn_handle)
     {
-        instance_ptr->_connect_callback(conn_handle);
+        if (instance_ptr)
+            instance_ptr->_connect_callback(conn_handle);
     }
 
     static void disconnect_callback(uint16_t conn_handle, uint8_t reason)
     {
-        instance_ptr->_disconnect_callback(conn_handle, reason);
+        if (instance_ptr)
+            instance_ptr->_disconnect_callback(conn_handle, reason);
+    }
+    static void scan_callback(ble_gap_evt_adv_report_t *report)
+    {
+        if (instance_ptr)
+            instance_ptr->_scan_callback(report);
     }
 };
 

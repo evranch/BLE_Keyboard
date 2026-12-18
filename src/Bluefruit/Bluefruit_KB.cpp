@@ -28,9 +28,12 @@ BluefruitKeyboard *BluefruitKeyboard::instance_ptr = nullptr;
 // However they need to be returned to the calling device's settings so that it can use its own BLE
 void BluefruitKeyboard::restoreMainRoleSecurity()
 {
+    if (securityModified == false)
+        return;
     DBG("Restoring main-role security settings...\n");
     Bluefruit.Security.setMITM(_mitm);
     Bluefruit.Security.setIOCaps(_display, _yes_no, _keyboard);
+    securityModified = false;
 }
 
 void BluefruitKeyboard::_kbdNotifyCB(BLEClientCharacteristic *chr, uint8_t *data, uint16_t len)
@@ -89,6 +92,7 @@ void BluefruitKeyboard::tryPostAuthSetup()
 
     if (anySubscribed)
     {
+        hidSecuredHandled = true;
         connState = KeyboardConnectionState::Paired;
         Serial.printf("[Keyboard] Paired and ready.\n");
     }
@@ -116,20 +120,29 @@ void BluefruitKeyboard::pollHidSecurity()
 
     if (conn && conn->secured())
     {
-        hidSecuredHandled = true;
         tryPostAuthSetup();
     }
 }
 
 void BluefruitKeyboard::_connect_callback(uint16_t conn_handle)
 {
+    if (connState == KeyboardConnectionState::Inactive)
+    {
+        if (BLEConnection *conn = Bluefruit.Connection(conn_handle))
+            conn->disconnect();
+        return;
+    }
+
+    BLEConnection *conn = Bluefruit.Connection(conn_handle);
+
+    if (conn == nullptr)
+        return;
+
     DBG("[CB] Connected, handle=%u\n", conn_handle);
     hidConnHandle = conn_handle;
     hidSecuredHandled = false;
     subscribed = false;
     connState = KeyboardConnectionState::Connecting;
-
-    BLEConnection *conn = Bluefruit.Connection(conn_handle);
 
     DBG("Discovering HID service...\n");
     if (!hidService.discover(conn_handle))
@@ -157,9 +170,14 @@ void BluefruitKeyboard::_connect_callback(uint16_t conn_handle)
         return;
     }
 
+    // Unlikely, but guard against a late callback during stop()
+    if (connState == KeyboardConnectionState::Inactive)
+        return;
+
     // Temporarily force Just Works for this pairing request
     // Most keyboards only support Just Works or PIN
     DBG("Switching security to Just Works for HID pairing...\n");
+    securityModified = true;
     Bluefruit.Security.setMITM(false);
     Bluefruit.Security.setIOCaps(false, false, false); // display=no, yesno=no, keyboard=no -> IO_CAPS_NONE
 
@@ -176,12 +194,16 @@ void BluefruitKeyboard::_disconnect_callback(uint16_t conn_handle, uint8_t reaso
         hidConnHandle = BLE_CONN_HANDLE_INVALID;
         hidSecuredHandled = false;
         subscribed = false;
+        if (connState != KeyboardConnectionState::Inactive)
+            connState = KeyboardConnectionState::Scanning;
     }
-    connState = KeyboardConnectionState::Scanning;
 }
 
-static void scan_callback(ble_gap_evt_adv_report_t *report)
+void BluefruitKeyboard::_scan_callback(ble_gap_evt_adv_report_t *report)
 {
+    if (connState != KeyboardConnectionState::Scanning)
+        return;
+
     DBG("Found HID device, connecting...\n");
     Bluefruit.Central.connect(report);
 }
@@ -197,11 +219,14 @@ void BluefruitKeyboard::registerServices()
     {
         reportSlots[i].begin(&hidService);
     }
+    connState = KeyboardConnectionState::Inactive;
 }
 
 // Call this AFTER your existing Bluefruit.begin(1, 1).
 void BluefruitKeyboard::begin()
 {
+    if (connState != KeyboardConnectionState::Inactive)
+        return;
 
     Bluefruit.Central.setConnectCallback(connect_callback);
     Bluefruit.Central.setDisconnectCallback(disconnect_callback);
@@ -211,14 +236,55 @@ void BluefruitKeyboard::begin()
     Bluefruit.Scanner.setInterval(160, 80);
     Bluefruit.Scanner.filterService(hidService);
     Bluefruit.Scanner.useActiveScan(true);
-    Bluefruit.Scanner.start(0);
 
     connState = KeyboardConnectionState::Scanning;
+    if (!Bluefruit.Scanner.start(0))
+    {
+        connState = KeyboardConnectionState::Inactive;
+        DBG("Failed to start HID scan\n");
+        return;
+    }
+
     DBG("Scanning for HID devices\n");
 }
 
 void BluefruitKeyboard::loop()
 {
     pollHidSecurity();
+}
+
+void BluefruitKeyboard::stop()
+{
+    connState = KeyboardConnectionState::Inactive;
+    Bluefruit.Scanner.stop();
+
+    uint16_t handle = hidConnHandle;
+    if (handle != BLE_CONN_HANDLE_INVALID)
+    {
+        if (BLEConnection *conn = Bluefruit.Connection(handle))
+        {
+            if (conn->connected() && conn->disconnect())
+            {
+                const uint32_t start = millis();
+                while (hidConnHandle != BLE_CONN_HANDLE_INVALID &&
+                       conn->connected() &&
+                       (millis() - start) < 2000)
+                {
+                    delay(10);
+                }
+            }
+        }
+    }
+
+    hidConnHandle = BLE_CONN_HANDLE_INVALID;
+    hidSecuredHandled = false;
+    subscribed = false;
+    connState = KeyboardConnectionState::Inactive;
+
+    // Just in case stop() is called halfway through a connection
+    if (securityModified)
+    {
+        restoreMainRoleSecurity();
+    }
 }
 #endif

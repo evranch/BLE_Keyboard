@@ -103,7 +103,7 @@ typedef struct __attribute__((packed))
 class BaseKeyboard
 {
 public:
-    KeyboardConnectionState connState = KeyboardConnectionState::Disconnected;
+    volatile KeyboardConnectionState connState = KeyboardConnectionState::Inactive;
 
     size_t available();
     size_t availableEvent();
